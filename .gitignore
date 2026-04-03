@@ -1,0 +1,40 @@
+## .NET
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ss]ql[Ss]erver*
+userprefs
+*.userprefs
+*.suo
+*.user
+*.dotSettings
+*.resharper
+*.cache
+*.dll
+*.exe
+*.pdb
+*.xml
+*.nupkg
+*.snupkg
+*.vsix
+*.vs/
+.idea/
+
+## AI Agent Profiles (contains sensitive data)
+C:/AI_Agent_Profiles/
+
+## User secrets
+**/secrets.json
+
+## IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+## OS
+.DS_Store
+Thumbs.db
+
+## Config (with secrets)
+config/appsettings.*.json
