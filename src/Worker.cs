@@ -1,26 +1,22 @@
-using BrowserCentricAiAgent.Managers;
-using Microsoft.Extensions.Options;
-using BrowserCentricAiAgent.Models;
+using BrowserCentricAiAgent.Services;
 
 namespace BrowserCentricAiAgent;
 
 /// <summary>
 /// Background service that manages the AI Agent lifecycle.
+/// Worker delegates to TaskExecutor to keep responsibilities minimal.
 /// </summary>
 public class Worker : BackgroundService
 {
     private readonly ILogger<Worker> _logger;
-    private readonly PlaywrightManager _playwrightManager;
-    private readonly PlaywrightOptions _options;
+    private readonly TaskExecutor _taskExecutor;
 
     public Worker(
         ILogger<Worker> logger,
-        PlaywrightManager playwrightManager,
-        IOptions<PlaywrightOptions> options)
+        TaskExecutor taskExecutor)
     {
         _logger = logger;
-        _playwrightManager = playwrightManager;
-        _options = options.Value;
+        _taskExecutor = taskExecutor;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -29,25 +25,7 @@ public class Worker : BackgroundService
 
         try
         {
-            // Step 1: Launch browser with persistent profile
-            _logger.LogInformation("Initializing browser...");
-            var context = await _playwrightManager.LaunchAsync("Facebook", "test_account");
-            
-            // Step 2: Navigate to a test page
-            _logger.LogInformation("Navigating to example.com...");
-            var page = await _playwrightManager.NavigateToAsync("https://example.com");
-            
-            var title = await page.TitleAsync();
-            _logger.LogInformation("Page loaded: {Title}", title);
-            _logger.LogInformation("Browser is running: {IsRunning}", _playwrightManager.IsRunning);
-
-            // Keep service running
-            _logger.LogInformation("AI Agent is running. Press Ctrl+C to stop.");
-            
-            while (!stoppingToken.IsCancellationRequested)
-            {
-                await Task.Delay(1000, stoppingToken);
-            }
+            await _taskExecutor.RunAsync(stoppingToken);
         }
         catch (OperationCanceledException)
         {
@@ -55,11 +33,10 @@ public class Worker : BackgroundService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error in AI Agent");
+            _logger.LogError(ex, "Fatal error in AI Agent");
         }
         finally
         {
-            await _playwrightManager.CloseAsync();
             _logger.LogInformation("Browser-Centric AI Agent stopped");
         }
     }

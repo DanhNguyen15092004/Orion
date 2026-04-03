@@ -1,6 +1,7 @@
 using BrowserCentricAiAgent;
 using BrowserCentricAiAgent.Managers;
 using BrowserCentricAiAgent.Models;
+using BrowserCentricAiAgent.Services;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -13,6 +14,7 @@ builder.Services.Configure<PlaywrightOptions>(
 
 // Register services
 builder.Services.AddSingleton<PlaywrightManager>();
+builder.Services.AddSingleton<TaskExecutor>();
 builder.Services.AddHostedService<Worker>();
 
 var host = builder.Build();

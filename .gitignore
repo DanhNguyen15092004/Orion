@@ -38,3 +38,6 @@ Thumbs.db
 
 ## Config (with secrets)
 config/appsettings.*.json
+
+## Project files
+plan.md

@@ -6,6 +6,11 @@ using BrowserCentricAiAgent.Models;
 namespace BrowserCentricAiAgent.Managers;
 
 /// <summary>
+/// Represents a browser session with its context and main page.
+/// </summary>
+public record BrowserSession(IBrowserContext Context, IPage Page);
+
+/// <summary>
 /// Manages Playwright browser instances with persistent profiles.
 /// Each account gets its own browser profile directory to maintain separate sessions.
 /// </summary>
@@ -14,8 +19,7 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
     private readonly PlaywrightOptions _options;
     private readonly ILogger<PlaywrightManager> _logger;
     private IPlaywright? _playwright;
-    private IBrowser? _browser;
-    private IBrowserContext? _context;
+    private BrowserSession? _session;
     private bool _disposed;
 
     public PlaywrightManager(IOptions<PlaywrightOptions> options, ILogger<PlaywrightManager> logger)
@@ -27,30 +31,27 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
     /// <summary>
     /// Check if browser is currently running.
     /// </summary>
-    public bool IsRunning => _context != null && _browser?.IsConnected == true;
-
-    /// <summary>
-    /// Get the current browser context (for use by other modules).
-    /// </summary>
-    public IBrowserContext? Context => _context;
+    public bool IsRunning => _session?.Context != null && _session.Page != null;
 
     /// <summary>
     /// Launch a browser with persistent profile for the specified platform and account.
+    /// Returns a session containing both context and page.
     /// Anti-bot detection flags are applied automatically.
     /// </summary>
     /// <param name="platform">Platform name (e.g., "Facebook", "Google", "X")</param>
     /// <param name="accountName">Account identifier</param>
-    /// <returns>The launched browser context</returns>
-    public async Task<IBrowserContext> LaunchAsync(string platform, string accountName)
+    /// <param name="initialUrl">Optional URL to navigate to after launch</param>
+    /// <returns>BrowserSession containing context and page</returns>
+    public async Task<BrowserSession> LaunchAsync(string platform, string accountName, string? initialUrl = null)
     {
         if (_disposed)
             throw new ObjectDisposedException(nameof(PlaywrightManager));
 
-        // If already running, return existing context
+        // If already running, return existing session
         if (IsRunning)
         {
             _logger.LogInformation("Browser already running for {Platform}/{Account}", platform, accountName);
-            return _context!;
+            return _session!;
         }
 
         try
@@ -91,11 +92,28 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
             };
 
             // Launch persistent context with profile
-            _context = await _playwright.Chromium.LaunchPersistentContextAsync(profileDir, launchOptions);
-            _browser = _context.Browser;
+            var context = await _playwright.Chromium.LaunchPersistentContextAsync(profileDir, launchOptions);
+            
+            // Create initial page
+            var page = await context.NewPageAsync();
+
+            // Navigate to initial URL if provided
+            if (!string.IsNullOrEmpty(initialUrl))
+            {
+                _logger.LogInformation("Navigating to {Url}", initialUrl);
+                await page.GotoAsync(initialUrl);
+            }
+
+            _session = new BrowserSession(context, page);
 
             _logger.LogInformation("Browser launched successfully for {Platform}/{Account}", platform, accountName);
-            return _context;
+            return _session;
+        }
+        catch (PlaywrightException ex) when (IsNetworkError(ex))
+        {
+            _logger.LogWarning(ex, "Network error during launch for {Platform}/{Account}", platform, accountName);
+            await CleanupAsync();
+            throw new BrowserSessionException("Network error during launch", ex);
         }
         catch (Exception ex)
         {
@@ -106,26 +124,32 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// Get or create a new page in the current context.
+    /// Get the current session or throw if not running.
     /// </summary>
-    public async Task<IPage> GetOrCreatePageAsync()
+    public BrowserSession GetSession()
     {
-        if (!IsRunning || _context == null)
-            throw new InvalidOperationException("Browser is not running. Call LaunchAsync first.");
-
-        // Use existing page or create new one
-        var page = _context.Pages.FirstOrDefault() ?? await _context.NewPageAsync();
-        return page;
+        if (_session == null || !IsRunning)
+            throw new BrowserSessionException("Browser is not running. Call LaunchAsync first.");
+        
+        return _session;
     }
 
     /// <summary>
-    /// Navigate to a URL.
+    /// Create a new page in the current context.
     /// </summary>
-    public async Task<IPage> NavigateToAsync(string url)
+    public async Task<IPage> CreatePageAsync()
     {
-        var page = await GetOrCreatePageAsync();
-        await page.GotoAsync(url);
-        return page;
+        var session = GetSession();
+        return await session.Context.NewPageAsync();
+    }
+
+    /// <summary>
+    /// Navigate to a URL in the current session's page.
+    /// </summary>
+    public async Task NavigateToAsync(string url)
+    {
+        var session = GetSession();
+        await session.Page.GotoAsync(url);
     }
 
     /// <summary>
@@ -138,14 +162,13 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
             _logger.LogInformation("Closing browser...");
             try
             {
-                await _context!.CloseAsync();
+                await _session!.Context.CloseAsync();
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Error while closing browser");
             }
-            _context = null;
-            _browser = null;
+            _session = null;
         }
     }
 
@@ -166,23 +189,28 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Check if exception is a recoverable network error.
+    /// </summary>
+    private static bool IsNetworkError(PlaywrightException ex)
+    {
+        return ex.Message.Contains("net::ERR", StringComparison.OrdinalIgnoreCase) ||
+               ex.Message.Contains("ERR_NAME_NOT_RESOLVED", StringComparison.OrdinalIgnoreCase) ||
+               ex.Message.Contains("ERR_CONNECTION", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Internal cleanup method.
     /// </summary>
     private async Task CleanupAsync()
     {
         try
         {
-            if (_context != null)
+            if (_session?.Context != null)
             {
-                await _context.CloseAsync();
-                _context = null;
+                await _session.Context.CloseAsync();
             }
 
-            if (_browser != null)
-            {
-                _browser = null;
-            }
-
+            _session = null;
             _playwright?.Dispose();
             _playwright = null;
         }
@@ -205,4 +233,13 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
             _disposed = true;
         }
     }
+}
+
+/// <summary>
+/// Exception thrown when browser session operations fail.
+/// </summary>
+public class BrowserSessionException : Exception
+{
+    public BrowserSessionException(string message) : base(message) { }
+    public BrowserSessionException(string message, Exception innerException) : base(message, innerException) { }
 }
