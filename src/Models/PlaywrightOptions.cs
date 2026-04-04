@@ -29,24 +29,10 @@ public class PlaywrightOptions
 
     /// <summary>
     /// Get the profile directory for a specific platform and account.
+    /// Pure path calculation - no side effects.
     /// </summary>
     public string GetProfileDirectory(string platform, string accountName)
     {
         return Path.Combine(ProfileBasePath, platform, accountName);
-    }
-
-    /// <summary>
-    /// Ensure the profile directory exists.
-    /// </summary>
-    public async Task<string> EnsureProfileDirectoryAsync(string platform, string accountName)
-    {
-        var profileDir = GetProfileDirectory(platform, accountName);
-        
-        if (!Directory.Exists(profileDir))
-        {
-            Directory.CreateDirectory(profileDir);
-        }
-
-        return profileDir;
     }
 }
