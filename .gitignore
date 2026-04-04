@@ -21,7 +21,7 @@ userprefs
 .idea/
 
 ## AI Agent Profiles (contains sensitive data)
-C:/AI_Agent_Profiles/
+AI_Agent_Profiles/
 
 ## User secrets
 **/secrets.json
@@ -38,6 +38,8 @@ Thumbs.db
 
 ## Config (with secrets)
 config/appsettings.*.json
+appsettings.*.json
 
 ## Project files
 plan.md
+review.md

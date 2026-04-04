@@ -34,7 +34,7 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
     public bool IsRunning => _session?.Context != null && _session.Page != null;
 
     /// <summary>
-    /// Launch a browser with persistent profile for the specified platform and account.
+    /// Open a browser session with persistent profile for the specified platform and account.
     /// Returns a session containing both context and page.
     /// Anti-bot detection flags are applied automatically.
     /// </summary>
@@ -42,7 +42,7 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
     /// <param name="accountName">Account identifier</param>
     /// <param name="initialUrl">Optional URL to navigate to after launch</param>
     /// <returns>BrowserSession containing context and page</returns>
-    public async Task<BrowserSession> LaunchAsync(string platform, string accountName, string? initialUrl = null)
+    public async Task<BrowserSession> OpenSessionAsync(string platform, string accountName, string? initialUrl = null)
     {
         if (_disposed)
             throw new ObjectDisposedException(nameof(PlaywrightManager));
@@ -94,13 +94,13 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
             // Launch persistent context with profile
             var context = await _playwright.Chromium.LaunchPersistentContextAsync(profileDir, launchOptions);
             
-            // Create initial page
-            var page = await context.NewPageAsync();
+            // Use existing default page or create one if none exists
+            var page = context.Pages.Count > 0 ? context.Pages[0] : await context.NewPageAsync();
 
             // Navigate to initial URL if provided
             if (!string.IsNullOrEmpty(initialUrl))
             {
-                _logger.LogInformation("Navigating to {Url}", initialUrl);
+                _logger.LogInformation("[{Timestamp}] NAVIGATE | URL: {Url}", DateTime.UtcNow.ToString("O"), initialUrl);
                 await page.GotoAsync(initialUrl);
             }
 
@@ -129,7 +129,7 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
     public BrowserSession GetSession()
     {
         if (_session == null || !IsRunning)
-            throw new BrowserSessionException("Browser is not running. Call LaunchAsync first.");
+            throw new BrowserSessionException("Browser is not running. Call OpenSessionAsync first.");
         
         return _session;
     }
@@ -148,6 +148,8 @@ public class PlaywrightManager : IDisposable, IAsyncDisposable
     /// </summary>
     public async Task NavigateToAsync(string url)
     {
+        _logger.LogInformation("[{Timestamp}] NAVIGATE | URL: {Url}", DateTime.UtcNow.ToString("O"), url);
+        
         var session = GetSession();
         await session.Page.GotoAsync(url);
     }
